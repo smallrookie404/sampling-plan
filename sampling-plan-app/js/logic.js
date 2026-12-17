@@ -309,7 +309,8 @@
       if (ov == null || ov.BA !== true) {
         const special =
           an === "游离二氧化硅" || an === "噪声" || an === "高温" || an === "工频电场" ||
-          an === "手传振动" || an === "高频电磁场" || an === "紫外辐射" || contains("有机组分定性", an);
+          an === "手传振动" || an === "高频电磁场" || an === "紫外辐射" || an === "激光辐射" ||
+          contains("有机组分定性", an);
         vals.BA = special ? 1 : Ifilled[i];
       }
       if (ov == null || ov.BB !== true) {

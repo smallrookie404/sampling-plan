@@ -31,7 +31,7 @@ sampling-plan/
     │   ├── util.js                 # ★ 全站共享工具（转义 / 脚本懒加载 / 列表结构兼容）；须最先加载
     │   ├── data.js                 # 全量数据 {mainHeaders,hazardFactors}，仅 Node 测试 require（勿手改）
     │   ├── data-core.js            # 主表列结构（仅 mainHeaders），页面启动同步加载（勿手改）
-    │   ├── data-library.js         # 内置危害因素库，页面端懒加载（勿手改）
+    │   ├── data-library.js         # 内置危害因素库，页面端懒加载（由 scripts/sync-library.mjs 同步，勿手改）
     │   ├── logic.js                # 计算引擎（浏览器/Node 通用，纯函数）
     │   ├── xlsxio.js + jszip.min.js# xlsx 读写（懒加载，首次导入/导出时加载）
     │   ├── app.js                  # 主工具界面逻辑；暴露 window.SamplingApp（导出/错误数/车间岗位映射）
@@ -44,6 +44,7 @@ sampling-plan/
     │   ├── bridge/[[path]].js      # 云端账号桥（OCR + RSA + 登录 + 令牌缓存；`/login` 供登录页云端代登录、`/code` 备用只 OCR）
     │   └── platform/[[path]].js    # 平台接口同源代理（cloudflare:sockets 原始 TCP 转发）
     ├── scripts/extract-data.mjs    # 从原 Excel 生成 js/data.js + data-core.js + data-library.js
+    ├── scripts/sync-library.mjs    # ★ 危害因素库同步：拉线上 /api/library → 同时写 data/library.json + js/data-library.js（并替换 js/data.js 的 hazardFactors，保留 mainHeaders）
     └── tests/                      # 自动化测试（Node + Playwright）；另有 _browser.mjs、check_shots.py、validate_export.py
 ```
 
@@ -97,7 +98,7 @@ sampling-plan/
   - 记录侧读取优先级仍为 GitHub > 本地服务 > localStorage 镜像；写入与读取保持同一端。
   - 目的：Cloudflare KV 免费额度**写只有 1000/天**，杜绝无谓写。剩余 KV 写只来自：Pages 版保存/删除记录、Pages 版改动参考库、`/api/team` 团队配置（低频）。
 - 兼容迁移：`server.mjs` 与 `functions/api/records.js` 都带 `migrateLegacy()`，会把旧版「整表记录数组」自动拆成「索引 + 单条」（本地会建出 `data/records/`）；仓库中的 `records.json` 仍是旧格式属于正常现象。
-- **参考库矽尘档位修正（2026-11-18，改数据不改代码）**：库内原先只有 `矽尘(10%≤游离SiO2含量≤50%)` 一档，平台字典里的 `矽尘(50%<游离SiO2含量≤80%)`、`矽尘(游离SiO2含量>80%)` 缺失 → 主表「接害因素」匹配不到，`AN`(*检测项目) 为空，上传后报告缺该因素。现已在 Cloudflare KV 与 `data/library.json` 补齐 **4 条**（总尘/呼尘 × 两档），`rec` 采用平台标准写法（`50%<`、半角括号）。
+- **参考库矽尘档位修正（2026-11-18，改数据不改代码）**：库内原先只有 `矽尘(10%≤游离SiO2含量≤50%)` 一档，平台字典里的 `矽尘(50%<游离SiO2含量≤80%)`、`矽尘(游离SiO2含量>80%)` 缺失 → 主表「接害因素」匹配不到，`AN`(*检测项目) 为空，上传后报告缺该因素。现已在 Cloudflare KV 与 `data/library.json` 补齐 **4 条**（总尘/呼尘 × 两档），`rec` 采用平台标准写法（`50%<`、半角括号）。**2026-12-14 已把同一份库同步进内置库 `js/data-library.js` 与 Node 测试库 `js/data.js`（三处同源，595 条）**，详见下文「危害因素库同步」。
   - 曾短暂保留 4 条旧写法别名（`50%≤`、全角括号）供历史数据匹配，按用户要求**已删除**：**旧写法（`50%≤`、全角括号）现已无法匹配**，主表若还有这种值会报「接害因素在危害因素库中未找到」、`AN` 为空，需改成规范写法。
   - 新增粉尘档位时 `rec` 必须与 `name` 同写法（`50%<`、半角括号）：计算按 `rec` **逐字**匹配，`normHazardKey` 只归一化全/半角圆括号与尖括号，**不把 `≤` 当 `<`**；导入侧 `resolveHazardRec` 有「name + 粉尘性质」兜底，所以导入通常不报错、手输/粘贴才会踩。
   - 库内另有历史遗留问题（未处理）：12 条重复 `rec`、65 条 `name` 与平台字典写法差异（全角 `＜`、大小写）、2 条空 `name`、`其他粉尘（金属）` 的 `rec` 仍是全角括号。
@@ -109,13 +110,37 @@ sampling-plan/
 | `samplingPlanRecords_v1` | localStorage | 完整记录镜像（离线兜底） |
 | `samplingPlanLibrary_v1` | localStorage | 参考库镜像 |
 | `samplingPlanLibrary_v1` | localStorage | 参考库镜像（`<id>_<租户标识>` 命名空间） |
-| `samplingPlanLibraryDefaults_v1` | localStorage | 内置参考库默认值缓存（懒加载 data-library.js 解析后写入，见 app.js `ensureLibraryDefaults`） |
+| `samplingPlanLibraryDefaults_v2` | localStorage | 内置参考库默认值缓存（懒加载 data-library.js 解析后写入，见 app.js `ensureLibraryDefaults`）。**key 升到 v2 是为了让旧浏览器里的 v1 旧库缓存自动失效**；今后再换内置库内容，应继续升版号 |
 | `samplingPlanGithubConfig_v1` | localStorage | 仓库/分支/路径/**Token 明文** |
 | `samplingPlanSurvey_v2` | localStorage | 调查表 6 子表数据（改动结构须升版本号） |
 | `xcdc_session_v1` | sessionStorage | 平台登录会话 `{token, orgId, userInfo}` |
 | `xcdc_team_v1_<账号>` | localStorage | 团队配置兜底（云端 `/api/team` 优先） |
 | `xcdc_year_projects_v1:*` | sessionStorage | 按年份的项目列表缓存（30 分钟） |
 | `xcdc_upload_remember / username / password` | localStorage | 记住账号密码（**明文，仅本机**） |
+
+### 危害因素库同步（参考库 / 内置库 / Node 测试库）
+
+同一份库数据有**三处落地**，必须一起变，否则会出现「网页里缺条目、测试里却有」：
+
+| 文件 | 角色 |
+|---|---|
+| `data/library.json` | 静态参考库（本地服务模式主端、GitHub Pages 静态兜底） |
+| `js/data-library.js` | 内置默认库（无云端/无参考库时懒加载兜底） |
+| `js/data.js` | Node 测试用全量数据（含 `mainHeaders`，只替换其中 `hazardFactors`） |
+
+统一用脚本同步，**不要手改任何一份**：
+
+```bash
+cd sampling-plan-app
+node scripts/sync-library.mjs                       # 默认从 https://sampling-plan.pages.dev/api/library 拉取
+node scripts/sync-library.mjs --dry                 # 只比对差异，不写盘
+node scripts/sync-library.mjs --from ./x.json       # 指定来源（URL 或本地 JSON）
+```
+
+- 脚本会打印：条数、字段、相对现有版本的新增/移除条目、重名条目。
+- **权威源是线上 KV**，不是仓库里的 `data/library.json`：KV 可能在网页端被改得更新（如 2026-12-14 同步时 KV 为 11-19、595 条，仓库为 11-18、597 条且还留着 `矽尘1/矽尘2`）。同步前先 `--dry` 看清差异。
+- 线上库存在少量**重名 `rec`**（12 组：8 组完全相同，3 组字段有差异）。脚本按「忠实同步」原样保留，只提示；要清理请在网页库里删，不要靠脚本去重。
+- 同步完成后若改动了 `js/data-library.js`，**必须把 `app.js` 的 `DEFAULT_LIBRARY_KEY` 升版**（当前 `samplingPlanLibraryDefaults_v2`），否则老浏览器里的旧内置库缓存会一直遮蔽新文件。
 
 ## 运行与测试
 
@@ -196,6 +221,7 @@ Cloudflare 工作流需要 GitHub 仓库 Secrets：`CLOUDFLARE_API_TOKEN`、`CLO
 7. **调查表模块**（survey.js）：6 个现场调查子表（生产工艺/设备设施/原辅物料/主要产品/职业防护/个体防护），页签位于「测点布局调查」旁。Excel 式交互与主表格对齐：单击选中、双击编辑、拖选矩形、Enter 提交并下移、Alt+Enter 或编辑态粘贴多行为单元格内换行（非编辑态粘贴按行拆分填入多行）；下拉多选限于「单元/工作场所」、「各岗位(工种)」与「工作地点 / 使用地点 / 设置地点」列（点选追加、以「、」连接，重复点选取消，面板不关闭），其余固定选项列为单选（点选即替换并关闭）；「单元/工作场所」动态取主表车间名，岗位下拉数据源为主表自动计算区 W→X（含下填），地点下拉数据源为主表「同行车间×岗位」的点位并集（`SamplingApp.workshopPostSites`）。数据存 localStorage 键 `samplingPlanSurvey_v2`（统一默认 10 行），随记录保存/还原；无 Tab 多行粘贴兼容。导入 Excel 支持调查表；导出 6 合一首表为「劳动定员和职业病危害因素接触情况调查」（首行＝主表自动计算区表头，无数据行），上传页进入时自动生成两个文件。主表无数据时仍可保存仅含调查表的记录（两者均空才拦截）。
 8. **主表格编辑模型**：单击仅选中并「布防」隐形 textarea，输入/输入法经 `armReveal` 显形，双击进入编辑；Enter/Tab 提交并移动、Esc 还原、Delete 清空选区。粘贴统一走 `parseTsvGrid`：编辑态且无 Tab 时视为单元格内换行，否则按选区左上角平铺。`W–BI` 自动列可被覆盖的机制由 `overridden` 标记保留手动值，导入「仅自动计算区」文件时靠它反推录入区。
    - **网站数据导入口径（2026-11-11，用户需求）**：「劳动定员」上游 xlsx → 导入模板 39 列由 `blf.js workerTo39` 按表头名对齐。其中「流量」(`BF`)、「采样时长」(`BG`) 在 `logic.js` 属 `MANUAL_COLS`，带值导入会被当成本行手工值锁定（不再随参数联动），因此**这两列只清空单元格内容、保留表头与列序**（`WORKER_SKIP_HEADERS` / `WORKER_SKIP_COLS`；`buildTemplateSheets` 组装时再兜一层，防止新增取数路径漏清）。同属 `MANUAL_COLS` 的「是否接害」(`BH`) 与「备注」(`BI`) **照常导入**。专项测试：`tests/blf.worker.test.mjs`（25 项）。
+   - **检测天数（`BA`，*检测天数）固定口径**（`logic.js` `computeRows`）：特殊危害因素固定为 1 天，名单 = 游离二氧化硅 / 噪声 / 高温 / 工频电场 / 手传振动 / 高频电磁场 / 紫外辐射 / **激光辐射**（2026-12-17 新增）/ 含「有机组分定性」；其余因素沿用录入区 `I`（含下填，透传原值）。回归：`tests/logic.ba.test.mjs`（9 项）。
 9. **危害因素库编辑模型**（app.js，`haz*` 前缀）：与主表录入区**完全同构**的 Excel 语义编辑器 —— 单击仅选中（布防隐形 `textarea.grid-arm`）、直接键入按替换语义覆盖、双击/F2 进入编辑、方向键/Enter/Tab/Home/End/PageUp/PageDown 导航、Delete/Backspace 清空选区、拖选矩形高亮（`sel`/`cur`/`hl-row`/`hl-col`）、Ctrl+A 全选、Ctrl+C 复制为 TSV、粘贴按选区左上角平铺、Escape 取消。
    - **★ 已取消全部下拉列**：危害因素库不再渲染任何 `<select>`，全列均为文本 `input`（`hazIsSelectCol()` 恒返回 `false`，保留函数以便未来扩展）。
    - 网格为**窗口化渲染**（只渲染可视行，行高恒为 `HAZARD_ROW_H=30`），因此 `hzCur/hzSel*` 一律用 hazardFactors 的**绝对下标**；跨行移动需经 `hazardDisplayList()`（显示顺序）换算，`hazTd()` 只在当前已渲染的行里取 DOM。
