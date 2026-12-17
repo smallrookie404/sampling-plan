@@ -4,7 +4,9 @@
   const L = window.SamplingLogic;
   // 轻量列结构（同步）；内置危害因素库较大（~125KB），首次用库时按需加载
   const DEFAULT_DATA = window.SamplingData;
-  const DEFAULT_LIBRARY_KEY = "samplingPlanLibraryDefaults_v1";
+  // 内置危害因素库缓存键：v2 起与线上参考库同源同步（scripts/sync-library.mjs），
+  // 升版可让旧浏览器里的 v1 旧库缓存自动失效，避免新内置库被旧缓存永久遮蔽。
+  const DEFAULT_LIBRARY_KEY = "samplingPlanLibraryDefaults_v2";
 
   // 共享工具（脚本懒加载 / 转义 / 列表结构兼容）：见 js/util.js
   const U = window.SamplingUtil;
