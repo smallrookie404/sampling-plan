@@ -404,11 +404,29 @@ table.grid {
   min-width: 100%;
 }
 .grid th, .grid td {
-  border-right: 1px solid var(--line);
+  /* 占位边框：保留 1px 宽度（不画颜色），让列分隔位置与原来完全一致；
+     若改成 border-right:none，Chrome 110% 缩放时伪元素线也会被取整吞掉（实测）。 */
+  border-right: 1px solid transparent;
   border-bottom: 1px solid var(--line);
   padding: 0;
   overflow: hidden;
   white-space: nowrap;
+  position: relative;
+}
+/* 列分隔线用伪元素画（不依赖 border 颜色）：Chrome 在非整数页面缩放（如 110%）下会把
+   表格单元格的 1px border 取整吞掉，表现为某两列之间「没有线」（用户 2026-12-17 反馈
+   「人数和检测天数中间没有线」）。伪元素固定 1px 宽、与原来 border 同位置（列宽不变），
+   缩放后仍可见；pointer-events:none 不挡列宽拖拽和单元格点击。 */
+.grid th::before,
+.grid td::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
 }
 .grid thead th {
   position: sticky;
