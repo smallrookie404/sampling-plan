@@ -1,5 +1,5 @@
-// 「激光辐射」检测天数（BA）固定为 1 天的回归测试。
-// 需求：测点布局调查里，接害因素为激光辐射时，自动计算区「*检测天数」(BA) 不受录入区
+// 「激光辐射」「照度」检测天数（BA）固定为 1 天的回归测试。
+// 需求：测点布局调查里，接害因素为激光辐射/照度（检测项目为照度）时，自动计算区「*检测天数」(BA) 不受录入区
 // 「检测天数」(I) 影响，恒为 1；其余因素（普通毒物沿用 I、其他特殊因素仍为 1）不受影响。
 // 纯 Node，无浏览器依赖。
 import { createRequire } from "node:module";
@@ -14,6 +14,7 @@ const LIB = [
   { rec: "激光辐射", name: "激光辐射", dust: "", qual: "否", outsource: "", twa: "", stel: "", cpe: "", mac: "", digits: "", highTox: "否", noTestReason: "", physchem: "激光辐射" },
   { rec: "紫外辐射", name: "紫外辐射", dust: "", qual: "否", outsource: "", twa: "", stel: "", cpe: "", mac: "", digits: "", highTox: "否", noTestReason: "", physchem: "紫外辐射" },
   { rec: "噪声", name: "噪声", dust: "", qual: "否", outsource: "", twa: "", stel: "", cpe: "", mac: "", digits: "", highTox: "否", noTestReason: "", physchem: "噪声" },
+  { rec: "照度", name: "照度", dust: "", qual: "否", outsource: "", twa: "", stel: "", cpe: "", mac: "", digits: "", highTox: "否", noTestReason: "", physchem: "" },
   { rec: "氨", name: "氨", dust: "", qual: "否", outsource: "否", twa: "是", stel: "是", cpe: "否", mac: "否", digits: 2, highTox: "是", noTestReason: "", physchem: "毒物" },
 ];
 
@@ -35,6 +36,13 @@ console.log("[1] 激光辐射：检测天数恒为 1，与录入区 I 无关");
   ok("I=3 → BA=1", ba("激光辐射", "3") === 1, String(ba("激光辐射", "3")));
   ok("I=7 → BA=1", ba("激光辐射", "7") === 1, String(ba("激光辐射", "7")));
   ok("I 为空 → BA=1", ba("激光辐射", "") === 1, String(ba("激光辐射", "")));
+}
+
+console.log("[1b] 照度：检测天数恒为 1，与录入区 I 无关");
+{
+  ok("照度 I=3 → BA=1", ba("照度", "3") === 1, String(ba("照度", "3")));
+  ok("照度 I=7 → BA=1", ba("照度", "7") === 1, String(ba("照度", "7")));
+  ok("照度 I 为空 → BA=1", ba("照度", "") === 1, String(ba("照度", "")));
 }
 
 console.log("[2] 不回归：其他特殊因素仍固定为 1");
